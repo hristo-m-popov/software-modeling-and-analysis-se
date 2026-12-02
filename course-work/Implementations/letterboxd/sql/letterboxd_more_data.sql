@@ -1,24 +1,9 @@
-/* =====================================================================
-   Letterboxd - допълнителни примерни данни за LetterboxdDB
-   Курсова работа: Софтуерно моделиране и анализ
-
-   Добавя към вече съществуващите данни:
-     - 31 филма, 26 режисьори и 14 актьори с роли
-     - 30 потребители
-     - 450 записа в дневника (тригерът сам маркира повторните гледания)
-     - 160 коментара, 20 списъка с филми, следвания и тагове
-   После презарежда Data Warehouse (sp_LoadDW), ако LetterboxdDW съществува.
-
-   Пуска се ВЕДНЪЖ, след letterboxd_database.sql.
-   Данните се генерират детерминистично, така че резултатът е един и същ
-   при всяка нова база.
-   ===================================================================== */
+﻿-- Допълнителни примерни данни за LetterboxdDB
 
 USE LetterboxdDB;
 GO
 
-/* Помощна функция: добра детерминистична "случайна" стойност (0..16777215)
-   от две числа. Ползва се за генерирането на данните по-долу. */
+-- Помощна функция за генериране на данните
 CREATE FUNCTION dbo.fn_Hash (@a INT, @b INT)
 RETURNS INT
 AS
@@ -31,22 +16,17 @@ SET XACT_ABORT ON;
 
 BEGIN TRY
     BEGIN TRANSACTION;
-
-    -- Защита от повторно пускане
+    -- Проверка за повторно изпълнение
     IF EXISTS (SELECT 1 FROM Users WHERE username = N'cinephile_mia')
         THROW 50010, 'Допълнителните данни вече са добавени.', 1;
 
-    /* -------------------------------------------------------------
-       Помощна таблица с числа 1..1000
-       ------------------------------------------------------------- */
+    -- Помощна таблица с числа
     CREATE TABLE #Nums (n INT PRIMARY KEY);
     INSERT INTO #Nums (n)
     SELECT TOP (1000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL))
     FROM sys.all_objects a CROSS JOIN sys.all_objects b;
 
-    /* -------------------------------------------------------------
-       Жанрове и тагове
-       ------------------------------------------------------------- */
+    -- Жанрове и тагове
     INSERT INTO Genre (name) VALUES
      (N'Action'), (N'Adventure'), (N'Romance'), (N'Horror'), (N'Mystery'), (N'Biography');
 
@@ -54,9 +34,7 @@ BEGIN TRY
      (N'cinematography'), (N'soundtrack'), (N'overrated'), (N'underrated'),
      (N'must-watch'), (N'cult-classic'), (N'tearjerker'), (N'funny');
 
-    /* -------------------------------------------------------------
-       Филми
-       ------------------------------------------------------------- */
+    -- Филми
     INSERT INTO Film (title, release_year, runtime_min, [language], description) VALUES
      (N'Fight Club',                         1999, 139, N'English',    N'An insomniac office worker and a soap maker start an underground fight club.'),
      (N'The Matrix',                         1999, 136, N'English',    N'A hacker discovers that reality is a simulation.'),
@@ -90,9 +68,7 @@ BEGIN TRY
      (N'Moonlight',                          2016, 111, N'English',    N'A young man grows up through three chapters of his life in Miami.'),
      (N'Her',                                2013, 126, N'English',    N'A lonely writer falls in love with an artificial intelligence.');
 
-    /* -------------------------------------------------------------
-       Хора (режисьори и актьори)
-       ------------------------------------------------------------- */
+    -- Режисьори и актьори
     INSERT INTO Person (name, birth_date, country) VALUES
      (N'David Fincher',      '1962-08-28', N'USA'),
      (N'Lana Wachowski',     '1965-06-21', N'USA'),
@@ -135,9 +111,7 @@ BEGIN TRY
      (N'Morgan Freeman',     '1937-06-01', N'USA'),
      (N'Robert De Niro',     '1943-08-17', N'USA');
 
-    /* -------------------------------------------------------------
-       Участия във филми (по име, за да не зависим от ID-та)
-       ------------------------------------------------------------- */
+    -- Участия във филми
     CREATE TABLE #Credits (film_title NVARCHAR(200), person_name NVARCHAR(100), role_type NVARCHAR(30), character_name NVARCHAR(100));
     INSERT INTO #Credits VALUES
      (N'Fight Club', N'David Fincher', N'Director', NULL),
@@ -208,9 +182,7 @@ BEGIN TRY
     INNER JOIN Film   f ON f.title = c.film_title
     INNER JOIN Person p ON p.name  = c.person_name;
 
-    /* -------------------------------------------------------------
-       Жанрове на новите филми
-       ------------------------------------------------------------- */
+    -- Жанрове на филмите
     CREATE TABLE #FilmGenres (film_title NVARCHAR(200), genre_name NVARCHAR(50));
     INSERT INTO #FilmGenres VALUES
      (N'Fight Club', N'Drama'), (N'Fight Club', N'Thriller'),
@@ -251,9 +223,7 @@ BEGIN TRY
     INNER JOIN Film  f ON f.title = fg.film_title
     INNER JOIN Genre g ON g.name  = fg.genre_name;
 
-    /* -------------------------------------------------------------
-       Потребители
-       ------------------------------------------------------------- */
+    -- Потребители
     INSERT INTO Users (username, email, country, registered_at, is_pro) VALUES
      (N'cinephile_mia', N'mia@example.com',     N'United Kingdom', '2026-01-10', 1),
      (N'leo_films',     N'leo@example.com',     N'Germany',        '2026-01-24', 0),
@@ -290,12 +260,7 @@ BEGIN TRY
     DECLARE @filmCount INT = (SELECT COUNT(*) FROM Film);
     DECLARE @tagCount  INT = (SELECT COUNT(*) FROM Tag);
 
-    /* -------------------------------------------------------------
-       Записи в дневника (450)
-       - потребителят гледа след датата на регистрацията си
-       - оценките зависят от филма (някои филми са по-харесвани)
-       - тригерът trg_DiaryEntry_SetRewatch маркира повторните гледания
-       ------------------------------------------------------------- */
+    -- Записи в дневника
     INSERT INTO DiaryEntry (user_id, film_id, watched_date, rating, review_text)
     SELECT u.user_id,
            f.film_id,
@@ -329,9 +294,7 @@ BEGIN TRY
 
     DECLARE @entryCount INT = (SELECT COUNT(*) FROM DiaryEntry);
 
-    /* -------------------------------------------------------------
-       Коментари (160)
-       ------------------------------------------------------------- */
+    -- Коментари
     INSERT INTO Comment (user_id, entry_id, comment_text, created_at)
     SELECT u.user_id,
            d.entry_id,
@@ -351,9 +314,7 @@ BEGIN TRY
     INNER JOIN DiaryEntry d ON d.entry_id = 1 + dbo.fn_Hash(n.n, 22) % @entryCount
     WHERE n.n <= 160;
 
-    /* -------------------------------------------------------------
-       Списъци (20) и филми в тях
-       ------------------------------------------------------------- */
+    -- Списъци и филми в тях
     CREATE TABLE #ListSeed (id INT PRIMARY KEY, title NVARCHAR(150), descr NVARCHAR(500));
     INSERT INTO #ListSeed VALUES
      (1,  N'Weekend Watchlist',      N'Films for a lazy weekend'),
@@ -385,8 +346,6 @@ BEGIN TRY
            DATEADD(DAY, dbo.fn_Hash(s.id, 13) % 250, CAST('2026-03-01' AS DATETIME))
     FROM #ListSeed s
     ORDER BY s.id;
-
-    -- По 8 различни филма във всеки нов списък (стъпка 5 по модул броя филми)
     INSERT INTO ListItem (list_id, film_id, position, added_at)
     SELECT fl.list_id,
            1 + ((fl.list_id * 7 + j.n * 5) % @filmCount),
@@ -396,9 +355,7 @@ BEGIN TRY
     CROSS JOIN #Nums j
     WHERE fl.list_id > 3 AND j.n <= 8;
 
-    /* -------------------------------------------------------------
-       Тагове към записи (около 150)
-       ------------------------------------------------------------- */
+    -- Тагове към записи
     INSERT INTO EntryTag (entry_id, tag_id)
     SELECT DISTINCT
            1 + dbo.fn_Hash(n.n, 31) % @entryCount,
@@ -410,9 +367,7 @@ BEGIN TRY
           WHERE x.entry_id = 1 + dbo.fn_Hash(n.n, 31) % @entryCount
             AND x.tag_id   = 1 + dbo.fn_Hash(n.n, 32) % @tagCount);
 
-    /* -------------------------------------------------------------
-       Следвания (около 200)
-       ------------------------------------------------------------- */
+    -- Следвания
     INSERT INTO Follow (follower_id, followed_id)
     SELECT DISTINCT
            1 + dbo.fn_Hash(n.n, 41) % @userCount,
@@ -438,16 +393,12 @@ BEGIN CATCH
 END CATCH;
 GO
 
-/* =====================================================================
-   Презареждане на Data Warehouse (ако съществува)
-   ===================================================================== */
+-- Презареждане на Data Warehouse
 IF DB_ID('LetterboxdDW') IS NOT NULL
     EXEC LetterboxdDW.dbo.sp_LoadDW;
 GO
 
-/* =====================================================================
-   Проверка
-   ===================================================================== */
+-- Проверка на данните
 SELECT 'Users'      AS tbl, COUNT(*) AS cnt FROM Users
 UNION ALL SELECT 'Film',        COUNT(*) FROM Film
 UNION ALL SELECT 'Person',      COUNT(*) FROM Person
@@ -462,7 +413,6 @@ UNION ALL SELECT 'FilmGenre',   COUNT(*) FROM FilmGenre
 UNION ALL SELECT 'EntryTag',    COUNT(*) FROM EntryTag
 UNION ALL SELECT 'Follow',      COUNT(*) FROM Follow;
 GO
-
--- Колко записа са маркирани като повторно гледане (от тригера)
+-- Проверка за повторни гледания
 SELECT COUNT(*) AS rewatches FROM DiaryEntry WHERE is_rewatch = 1;
 GO

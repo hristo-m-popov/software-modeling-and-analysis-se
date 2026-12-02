@@ -1,14 +1,3 @@
-/* =====================================================================
-   Letterboxd database - MS SQL Server
-   Курсова работа: Софтуерно моделиране и анализ
-   Съдържа: таблици, примерни данни, функция, тригер, съхранени процедури
-
-   Как се пуска: отвори файла в SQL Server Management Studio (SSMS)
-   и натисни Execute (F5). Скриптът е предвиден за еднократно пускане
-   върху нова база. За да го пуснеш отново, първо изтрий базата:
-       USE master; DROP DATABASE LetterboxdDB;
-   ===================================================================== */
-
 IF DB_ID('LetterboxdDB') IS NULL
     CREATE DATABASE LetterboxdDB;
 GO
@@ -16,12 +5,7 @@ GO
 USE LetterboxdDB;
 GO
 
-/* =====================================================================
-   1. ТАБЛИЦИ
-   ===================================================================== */
-
--- Основни таблици (обекти от концептуалния модел)
-
+-- Основни таблици
 CREATE TABLE Users (
     user_id        INT IDENTITY(1,1) PRIMARY KEY,
     username       NVARCHAR(50)  NOT NULL UNIQUE,
@@ -57,6 +41,7 @@ CREATE TABLE Tag (
     name           NVARCHAR(50)  NOT NULL UNIQUE
 );
 
+-- Дневник, коментари и филмови списъци
 CREATE TABLE DiaryEntry (
     entry_id       INT IDENTITY(1,1) PRIMARY KEY,
     user_id        INT           NOT NULL,
@@ -89,8 +74,6 @@ CREATE TABLE FilmList (
     CONSTRAINT FK_FilmList_User FOREIGN KEY (user_id) REFERENCES Users(user_id)
 );
 
--- Междинни таблици (от M:N връзките)
-
 CREATE TABLE ListItem (
     list_id        INT           NOT NULL,
     film_id        INT           NOT NULL,
@@ -101,10 +84,11 @@ CREATE TABLE ListItem (
     CONSTRAINT FK_ListItem_Film FOREIGN KEY (film_id) REFERENCES Film(film_id) ON DELETE CASCADE
 );
 
+-- Връзки между филми, хора, жанрове и тагове
 CREATE TABLE FilmCredit (
     film_id        INT           NOT NULL,
     person_id      INT           NOT NULL,
-    role_type      NVARCHAR(30)  NOT NULL,   -- Director, Actor, Writer ...
+    role_type      NVARCHAR(30)  NOT NULL,
     character_name NVARCHAR(100) NULL,
     CONSTRAINT PK_FilmCredit PRIMARY KEY (film_id, person_id, role_type),
     CONSTRAINT FK_FilmCredit_Film   FOREIGN KEY (film_id)   REFERENCES Film(film_id)     ON DELETE CASCADE,
@@ -137,11 +121,7 @@ CREATE TABLE Follow (
 );
 GO
 
-/* =====================================================================
-   2. ФУНКЦИЯ
-   Връща средната оценка на филм (NULL, ако няма оценки).
-   ===================================================================== */
-
+-- Функция за средната оценка на филм
 CREATE FUNCTION dbo.fn_FilmAverageRating (@film_id INT)
 RETURNS DECIMAL(3,2)
 AS
@@ -156,13 +136,7 @@ BEGIN
 END;
 GO
 
-/* =====================================================================
-   3. ТРИГЕР
-   След добавяне на запис в дневника: ако същият потребител вече е
-   гледал този филм, записът се маркира автоматично като повторно
-   гледане (is_rewatch = 1).
-   ===================================================================== */
-
+-- Маркира повторно гледан филм
 CREATE TRIGGER trg_DiaryEntry_SetRewatch
 ON DiaryEntry
 AFTER INSERT
@@ -184,11 +158,7 @@ BEGIN
 END;
 GO
 
-/* =====================================================================
-   4. СЪХРАНЕНИ ПРОЦЕДУРИ
-   ===================================================================== */
-
--- 4.1 Добавя запис в дневника, след като провери входните данни.
+-- Добавяне на запис в дневника
 CREATE PROCEDURE sp_AddDiaryEntry
     @user_id      INT,
     @film_id      INT,
@@ -208,17 +178,17 @@ BEGIN
     IF @rating IS NOT NULL AND (@rating < 0.5 OR @rating > 5.0)
         THROW 50003, 'Оценката трябва да е между 0.5 и 5.0.', 1;
 
-    INSERT INTO DiaryEntry (user_id, film_id, watched_date, rating, review_text)
+    -- Примерни записи в дневника
+INSERT INTO DiaryEntry (user_id, film_id, watched_date, rating, review_text)
     VALUES (@user_id, @film_id, @watched_date, @rating, @review_text);
 
-    -- Връща новия запис (вече с is_rewatch, зададен от тригера)
     SELECT *
     FROM DiaryEntry
     WHERE entry_id = SCOPE_IDENTITY();
 END;
 GO
 
--- 4.2 Топ филми по средна оценка (използва функцията).
+-- Извежда десетте най-високо оценени филма
 CREATE PROCEDURE sp_GetTopFilms
     @min_entries INT = 1
 AS
@@ -238,11 +208,7 @@ BEGIN
 END;
 GO
 
-/* =====================================================================
-   5. ПРИМЕРНИ ДАННИ
-   (Редът има значение, защото ID-тата се генерират автоматично.)
-   ===================================================================== */
-
+-- Примерни потребители
 INSERT INTO Users (username, email, country, registered_at, is_pro) VALUES
  (N'ico',      N'ico@example.com',    N'Bulgaria', '2026-01-15', 1),
  (N'maria_k',  N'maria@example.com',  N'Bulgaria', '2026-02-03', 0),
@@ -251,6 +217,7 @@ INSERT INTO Users (username, email, country, registered_at, is_pro) VALUES
  (N'john_m',   N'john@example.com',   N'USA',      '2026-04-02', 0),
  (N'nina',     N'nina@example.com',   N'Bulgaria', '2026-05-09', 0);
 
+-- Примерни филми
 INSERT INTO Film (title, release_year, runtime_min, [language], description) VALUES
  (N'Parasite',      2019, 132, N'Korean',   N'A poor family schemes its way into the lives of a wealthy household.'),
  (N'Inception',     2010, 148, N'English',  N'A thief enters dreams to plant an idea in a target''s mind.'),
@@ -261,6 +228,7 @@ INSERT INTO Film (title, release_year, runtime_min, [language], description) VAL
  (N'Whiplash',      2014, 106, N'English',  N'A young drummer is pushed to the limit by a ruthless teacher.'),
  (N'Dune',          2021, 155, N'English',  N'A noble heir travels to a desert planet to secure his family''s future.');
 
+-- Хора, свързани с филмите
 INSERT INTO Person (name, birth_date, country) VALUES
  (N'Bong Joon-ho',        '1969-09-14', N'South Korea'),
  (N'Christopher Nolan',   '1970-07-30', N'United Kingdom'),
@@ -274,13 +242,13 @@ INSERT INTO Person (name, birth_date, country) VALUES
  (N'Marlon Brando',       '1924-04-03', N'USA'),
  (N'Denis Villeneuve',    '1967-10-03', N'Canada');
 
+-- Жанрове и тагове
 INSERT INTO Genre (name) VALUES
  (N'Drama'), (N'Thriller'), (N'Sci-Fi'), (N'Crime'), (N'Animation'), (N'Comedy');
 
 INSERT INTO Tag (name) VALUES
  (N'masterpiece'), (N'rewatch-worthy'), (N'mind-bending'), (N'feel-good');
 
--- Записи в дневника (запис 12 е повторно гледане - тригерът ще го маркира)
 INSERT INTO DiaryEntry (user_id, film_id, watched_date, rating, review_text) VALUES
  (1, 1, '2026-10-02', 5.0, N'Brilliant social thriller.'),
  (1, 2, '2026-10-05', 4.5, NULL),
@@ -296,6 +264,7 @@ INSERT INTO DiaryEntry (user_id, film_id, watched_date, rating, review_text) VAL
  (1, 1, '2026-11-08', 5.0, N'Even better the second time.'),
  (6, 4, '2026-11-05', 4.5, N'Beautiful.');
 
+-- Коментари към записи
 INSERT INTO Comment (user_id, entry_id, comment_text) VALUES
  (2, 1, N'Totally agree!'),
  (3, 1, N'One of my favourites too.'),
@@ -304,6 +273,7 @@ INSERT INTO Comment (user_id, entry_id, comment_text) VALUES
  (1, 9, N'Great pick!'),
  (6, 12, N'Rewatching it soon.');
 
+-- Филмови списъци и техните елементи
 INSERT INTO FilmList (user_id, title, description, is_public) VALUES
  (1, N'Best of 2026',        N'Films I loved this year', 1),
  (2, N'Studio Ghibli Night', N'Cosy anime picks',        1),
@@ -314,6 +284,7 @@ INSERT INTO ListItem (list_id, film_id, position) VALUES
  (2, 4, 1),
  (3, 3, 1), (3, 5, 2);
 
+-- Режисьори, сценаристи и актьори
 INSERT INTO FilmCredit (film_id, person_id, role_type, character_name) VALUES
  (1, 1,  N'Director', NULL),
  (1, 9,  N'Actor',    N'Kim Ki-taek'),
@@ -329,6 +300,7 @@ INSERT INTO FilmCredit (film_id, person_id, role_type, character_name) VALUES
  (8, 11, N'Director', NULL),
  (8, 8,  N'Actor',    N'Paul Atreides');
 
+-- Жанрове на филмите
 INSERT INTO FilmGenre (film_id, genre_id) VALUES
  (1, 1), (1, 2),
  (2, 3), (2, 2),
@@ -339,32 +311,25 @@ INSERT INTO FilmGenre (film_id, genre_id) VALUES
  (7, 1),
  (8, 3), (8, 1);
 
+-- Тагове към записи
 INSERT INTO EntryTag (entry_id, tag_id) VALUES
  (1, 1), (2, 3), (5, 1), (6, 1), (8, 4), (12, 2);
 
+-- Последвани потребители
 INSERT INTO Follow (follower_id, followed_id) VALUES
  (1, 2), (1, 3), (2, 1), (3, 1), (4, 1), (5, 1);
 GO
 
-/* =====================================================================
-   6. ТЕСТОВИ ЗАЯВКИ (пускай ги една по една, за да видиш резултата)
-   ===================================================================== */
-
 -- Проверка на данните
 SELECT * FROM Users;
-SELECT * FROM DiaryEntry;               -- запис 12 трябва да има is_rewatch = 1 (тригер)
+SELECT * FROM DiaryEntry;
 
--- Функция
--- SELECT title, dbo.fn_FilmAverageRating(film_id) AS avg_rating FROM Film;
+SELECT title, dbo.fn_FilmAverageRating(film_id) AS avg_rating FROM Film;
 
--- Процедура: добавяне на запис (потребител 4 гледа Parasite)
 -- EXEC sp_AddDiaryEntry @user_id = 4, @film_id = 1, @watched_date = '2026-11-15', @rating = 4.5, @review_text = N'Great film!';
 
--- Процедура: втори път същият филм -> тригерът го маркира като повторно гледане
 -- EXEC sp_AddDiaryEntry @user_id = 4, @film_id = 1, @watched_date = '2026-11-16', @rating = 5.0;
 
--- Процедура: грешка при невалидна оценка
 -- EXEC sp_AddDiaryEntry @user_id = 1, @film_id = 1, @watched_date = '2026-11-16', @rating = 9;
 
--- Топ филми
 -- EXEC sp_GetTopFilms @min_entries = 2;
